@@ -18,6 +18,9 @@ import {
   Clock,
   Sun,
   Moon,
+  User,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   getInitialBackendBaseUrl,
@@ -192,7 +195,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [apiBase, setApiBase] = useState(() => getInitialBackendBaseUrl());
   const [localEnv, setLocalEnv] = useState(false);
   const [token, setToken] = useState('');
-  const [secret, setSecret] = useState('');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -293,21 +298,30 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setLoginError('');
     setAuthBusy(true);
     try {
-      const cleanBase = apiBase.trim().replace(/\/+$/, '');
-      const res = await fetch(`${cleanBase}/api/admin/login`, {
+      const resolvedBase = (await resolveBackendBaseUrl()).trim().replace(/\/+$/, '');
+      setApiBase(resolvedBase);
+      const res = await fetch(`${resolvedBase}/api/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ secret: secret.trim() }),
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          password,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.token) {
-        setLoginError(data.error || 'Invalid admin secret');
+        setLoginError(data.error || 'Invalid username/email or password');
       } else {
         localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
         setToken(data.token);
+        setPassword('');
       }
     } catch {
-      setLoginError(`Cannot reach backend at ${apiBase}. Make sure scrollshield-backend is running.`);
+      setLoginError(
+        localEnv
+          ? `Cannot connect to local backend (${apiBase}). Make sure scrollshield-backend is running.`
+          : 'Unable to reach ScrollShield server right now. Server may be waking up — please retry in a few seconds.',
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -324,44 +338,76 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   if (!token) {
     return (
       <section key="shell-login" className="py-20 px-4 min-h-screen flex items-center justify-center bg-bg-primary">
-        <form onSubmit={handleLogin} className="card-preview w-full max-w-md p-7 sm:p-8 space-y-6">
+        <form onSubmit={handleLogin} className="card-preview w-full max-w-md p-7 sm:p-8 space-y-6 animate-page-enter">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sage/10 border border-sage/30 text-xs font-mono text-sage">
-              <Lock className="w-3.5 h-3.5" />
-              <span>SCROLLSHIELD ADMIN</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sage/10 border border-sage/30 text-xs font-mono text-sage">
+                <Lock className="w-3.5 h-3.5" />
+                <span>SCROLLSHIELD ADMIN</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-mono bg-surface-secondary border border-surface-border text-text-muted">
+                  {localEnv ? 'LOCAL AUTO-IP' : 'LIVE SERVER'}
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  className="p-1.5 rounded-lg bg-surface-secondary border border-surface-border text-text-secondary hover:text-text-primary transition-colors"
+                >
+                  {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-sand" /> : <Moon className="w-3.5 h-3.5 text-electric-brand" />}
+                </button>
+              </div>
             </div>
             <h1 className="text-2xl font-extrabold text-text-primary">Admin Panel Sign In</h1>
             <p className="text-xs text-text-secondary">
-              Connect to your ScrollShield backend to view cached snapshots, financials, habits, and users.
+              Sign in with your admin username or email and password to manage ScrollShield analytics, plans, and users.
             </p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="block text-xs font-mono text-text-muted">Backend API URL</label>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-sage/10 border border-sage/30 text-sage">
-                  {localEnv ? 'LOCAL AUTO-IP' : 'LIVE SERVER'}
-                </span>
+              <label className="block text-xs font-mono text-text-muted mb-1.5">
+                Username or Email
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-text-muted absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={identifier}
+                  onChange={e => setIdentifier(e.target.value)}
+                  required
+                  placeholder="scrollshield.peerlynk@gmail.com or admin"
+                  className="w-full rounded-xl bg-bg-primary border border-surface-border pl-10 pr-3.5 py-2.5 text-sm text-text-primary focus:outline-none focus:border-sage/70"
+                />
               </div>
-              <input
-                type="url"
-                value={apiBase}
-                onChange={e => setApiBase(e.target.value)}
-                required
-                className="w-full rounded-xl bg-bg-primary border border-surface-border px-3.5 py-2.5 text-sm text-text-primary"
-              />
             </div>
+
             <div>
-              <label className="block text-xs font-mono text-text-muted mb-1.5">Admin Secret</label>
-              <input
-                type="password"
-                value={secret}
-                onChange={e => setSecret(e.target.value)}
-                required
-                placeholder="Enter admin secret"
-                className="w-full rounded-xl bg-bg-primary border border-surface-border px-3.5 py-2.5 text-sm text-text-primary"
-              />
+              <label className="block text-xs font-mono text-text-muted mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-text-muted absolute left-3.5 top-3" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  required
+                  placeholder="Enter admin password"
+                  className="w-full rounded-xl bg-bg-primary border border-surface-border pl-10 pr-10 py-2.5 text-sm text-text-primary focus:outline-none focus:border-sage/70"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(prev => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-2.5 p-0.5 text-text-muted hover:text-text-primary transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -374,9 +420,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <button
             type="submit"
             disabled={authBusy}
-            className="w-full py-3 rounded-xl bg-sage text-bg-primary font-bold text-sm hover:opacity-95 transition-opacity disabled:opacity-60"
+            className="w-full py-3 rounded-xl bg-sage text-white dark:text-[#08090A] font-bold text-sm hover:opacity-95 transition-opacity disabled:opacity-60"
           >
-            {authBusy ? 'Connecting...' : 'Open Admin Dashboard'}
+            {authBusy ? 'Signing In...' : 'Sign In to Admin Dashboard'}
           </button>
         </form>
       </section>
