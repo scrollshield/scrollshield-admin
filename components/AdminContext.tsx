@@ -19,6 +19,11 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
+import {
+  getInitialBackendBaseUrl,
+  isRunningLocally,
+  resolveBackendBaseUrl,
+} from '@/lib/backendUrl';
 
 export interface DistItem {
   label: string;
@@ -169,9 +174,7 @@ export function useAdmin() {
   return ctx;
 }
 
-const DEFAULT_API_BASE = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:5000';
 const TOKEN_STORAGE_KEY = 'scrollshield_web_admin_token';
-const API_STORAGE_KEY = 'scrollshield_web_admin_api';
 const THEME_STORAGE_KEY = 'scrollshield_admin_theme';
 
 const NAV_LINKS = [
@@ -186,7 +189,8 @@ const NAV_LINKS = [
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
-  const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
+  const [apiBase, setApiBase] = useState(() => getInitialBackendBaseUrl());
+  const [localEnv, setLocalEnv] = useState(false);
   const [token, setToken] = useState('');
   const [secret, setSecret] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -198,14 +202,27 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
-    const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY) || '';
-    const savedApi = localStorage.getItem(API_STORAGE_KEY) || DEFAULT_API_BASE;
-    const savedTheme = (localStorage.getItem(THEME_STORAGE_KEY) as 'dark' | 'light') || 'dark';
-    setApiBase(savedApi);
-    if (savedToken) setToken(savedToken);
-    setTheme(savedTheme);
-    document.documentElement.classList.toggle('dark', savedTheme === 'dark');
-    setMounted(true);
+    let active = true;
+    (async () => {
+      const runningLocal = isRunningLocally();
+      const resolvedApi = await resolveBackendBaseUrl();
+      if (!active) return;
+
+      const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+      const savedTheme = (localStorage.getItem(THEME_STORAGE_KEY) as 'dark' | 'light') || 'dark';
+      // Always clear stale localhost / old IP overrides so Wi-Fi IP changes & Netlify stay automatic
+      localStorage.removeItem('scrollshield_web_admin_api');
+
+      setLocalEnv(runningLocal);
+      setApiBase(resolvedApi);
+      if (savedToken) setToken(savedToken);
+      setTheme(savedTheme);
+      document.documentElement.classList.toggle('dark', savedTheme === 'dark');
+      setMounted(true);
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -277,7 +294,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setAuthBusy(true);
     try {
       const cleanBase = apiBase.trim().replace(/\/+$/, '');
-      localStorage.setItem(API_STORAGE_KEY, cleanBase);
       const res = await fetch(`${cleanBase}/api/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -322,7 +338,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-mono text-text-muted mb-1.5">Backend API URL</label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-xs font-mono text-text-muted">Backend API URL</label>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-sage/10 border border-sage/30 text-sage">
+                  {localEnv ? 'LOCAL AUTO-IP' : 'LIVE SERVER'}
+                </span>
+              </div>
               <input
                 type="url"
                 value={apiBase}
@@ -444,6 +465,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="text-[10px] text-sand font-semibold">
                 Auto-Sync: 12 AM & 12 PM IST
+              </div>
+              <div className="text-[10px] text-text-muted truncate" title={apiBase}>
+                API: {apiBase.replace(/^https?:\/\//, '')}
               </div>
             </div>
 
